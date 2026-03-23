@@ -3,9 +3,14 @@ import os, sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 import pandas as pd
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import seaborn as sns
 import pickle
+
+mpl.rcParams["pdf.fonttype"] = 42
+mpl.rcParams["ps.fonttype"] = 42
+mpl.rcParams["svg.fonttype"] = "none"
 
 
 def load_closed_loop_results(obj_names, n_datas, types, reps_in_states=5):
@@ -91,14 +96,14 @@ def main():
     # Create nicer model names for the legend
     model_name_map = {
         "mlp_random_regular": "Regular Planning with MLP Random",
-        "residual_bait_active": "Active Planning with Residual Bait (Ours)",
+        "residual_bait_active": "Active Planning with Residual BAIT (Ours)",
         "hacman": "HACMan",
     }
 
     # Custom colors matching the other scripts
     custom_colors = {
         "Regular Planning with MLP Random": "#229954",  # Green
-        "Active Planning with Residual Bait (Ours)": "#7d3c98",  # Purple
+        "Active Planning with Residual BAIT (Ours)": "#7d3c98",  # Purple
         "HACMan": "#ff9933",  # Orange
     }
 
@@ -204,7 +209,7 @@ def main():
     method_handles = []
     method_labels = []
     for method in [
-        "Active Planning with Residual Bait (Ours)",
+        "Active Planning with Residual BAIT (Ours)",
         "Regular Planning with MLP Random",
         "HACMan",
     ]:

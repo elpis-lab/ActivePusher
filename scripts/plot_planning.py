@@ -1,11 +1,23 @@
 import os, sys
+import time
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
+from geometry.pose import wrap_to_pi
 import pandas as pd
+
+from active_learning.kernel import get_posteriors
+from geometry.object_model import get_obj_shape
+from train_model import load_model, get_push_physics
+from utils import DataLoader, get_names
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import seaborn as sns
 import pickle
+
+mpl.rcParams["pdf.fonttype"] = 42
+mpl.rcParams["ps.fonttype"] = 42
+mpl.rcParams["svg.fonttype"] = "none"
 
 
 def load_results_with_runs(
@@ -13,7 +25,7 @@ def load_results_with_runs(
 ):
     """Load results for a single object"""
     all_data = []
-    print(f"\n=== Loading data for {obj_name} ===")
+    # print(f"\n=== Loading data for {obj_name} ===")
 
     # Load the original data once
     results = np.zeros((len(n_datas), len(types), num_runs, 6))
@@ -26,14 +38,13 @@ def load_results_with_runs(
             )
             res = np.load(f"results/planning/{name}_results.npy")
             results[i, j, :, :] = res
-            print(f"  Loaded: {name}")
 
     # Convert to DataFrame format - create individual data points for each run
     for i, ty in zip(range(len(types)), types):
         model_type, learning_type, sampling = ty.split("_")
         success_rates = results[:, i, :, 0]  # Shape: (n_batches, n_runs)
         errors = results[:, i, :, 2]  # Shape: (n_batches, n_runs)
-        print(f"Success rates: {success_rates.shape}")
+        # print(f"Success rates: {success_rates.shape}")
 
         model_display = model_name_map[ty]
 
@@ -51,15 +62,14 @@ def load_results_with_runs(
                 )
 
     df = pd.DataFrame(all_data)
-    print(f"  Total data points loaded: {len(df)}")
-    print(f"  Unique runs: {df['Run'].nunique()}")
-    print(f"  Unique methods: {df['Method'].unique()}")
-    print(f"  Unique batch numbers: {sorted(df['Batch Number'].unique())}")
-
+    # print(f"  Total data points loaded: {len(df)}")
+    # print(f"  Unique runs: {df['Run'].nunique()}")
+    # print(f"  Unique methods: {df['Method'].unique()}")
+    # print(f"  Unique batch numbers: {sorted(df['Batch Number'].unique())}")
     return df
 
 
-def main():
+def plot_planning():
     # Set seaborn style
     sns.set_theme(style="whitegrid", palette="deep")
 
@@ -80,18 +90,18 @@ def main():
     model_name_map = {
         "mlp_random_regular": "Regular Planning with MLP Random",
         "residual_random_regular": "Regular Planning with Residual Random",
-        "mlp_bait_regular": "Regular Planning with MLP Bait",
-        "residual_bait_regular": "Regular Planning with Residual Bait",
-        "residual_bait_active": "Active Planning with Residual Bait (Ours)",
+        "mlp_bait_regular": "Regular Planning with MLP BAIT",
+        "residual_bait_regular": "Regular Planning with Residual BAIT",
+        "residual_bait_active": "Active Planning with Residual BAIT (Ours)",
     }
 
     # Alternative hex color options
     custom_colors = {
         "Regular Planning with MLP Random": "#229954",  # Green
         "Regular Planning with Residual Random": "#2471a3",  # Blue
-        "Regular Planning with MLP Bait": "#d68910",  # Yellow
-        "Regular Planning with Residual Bait": "#a93226",  # Red
-        "Active Planning with Residual Bait (Ours)": "#7d3c98",  # Purple
+        "Regular Planning with MLP BAIT": "#d68910",  # Yellow
+        "Regular Planning with Residual BAIT": "#a93226",  # Red
+        "Active Planning with Residual BAIT (Ours)": "#7d3c98",  # Purple
     }
 
     # Object names and parameters
@@ -321,5 +331,139 @@ def main():
     print(f"Combined plot saved to {save_dir}/active_planning_results.pdf")
 
 
+def compute_avg_length():
+    """Compute and print average plan path length for each configuration."""
+    obj_names = [
+        "mustard_bottle_flipped",
+        "cracker_box_flipped",
+    ]
+    # models = ["residual_bait", "mlp_random"]
+    # n_datas = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+    models = ["residual_bait"]
+    n_datas = [100]
+    is_active_sampling = [0, 1]
+
+    for obj_name in obj_names:
+        # Compare between regular and active path length
+        regular_lengths = []
+        active_lengths = []
+
+        for model in models:
+            model_type, learning_type = model.split("_")
+            for n_data in n_datas:
+                for active_sampling in is_active_sampling:
+                    sampling = "active" if active_sampling else "regular"
+                    name = (
+                        f"{obj_name}_{model_type}_{learning_type}_{n_data}"
+                        + f"_{sampling}"
+                    )
+                    poses_file = f"results/planning/{name}_plan_states.npy"
+                    if not os.path.exists(poses_file):
+                        print(f"  {name}: (file not found)")
+                        continue
+                    plan_states = np.load(poses_file, allow_pickle=True)
+                    ROT_WEIGHT = 0.2
+                    for states in plan_states:
+                        states = np.asarray(states)
+                        if len(states) < 2:
+                            continue
+                        # Path length = xy Euclidean + 0.2 * rotation (rad, wrap to pi)
+                        xy_dists = np.linalg.norm(
+                            np.diff(states[:, :2], axis=0), axis=1
+                        )
+                        theta_diffs = np.abs(
+                            wrap_to_pi(np.diff(states[:, 2], axis=0))
+                        )
+                        seg_lengths = xy_dists + ROT_WEIGHT * theta_diffs
+                        if active_sampling:
+                            active_lengths.append(np.sum(seg_lengths))
+                        else:
+                            regular_lengths.append(np.sum(seg_lengths))
+
+        print(f"Object: {obj_name}")
+        print(f"Avg regular path length = {np.mean(regular_lengths):.4f}")
+        print(f"Avg regular path length std = {np.std(regular_lengths):.4f}")
+        print(f"Avg active path length = {np.mean(active_lengths):.4f}")
+        print(f"Avg active path length std = {np.std(active_lengths):.4f}")
+        print()
+
+
+def eval_estimation_speed(n_pool=10000):
+    """Evaluate time to run get_posteriors for n_pool data (default 1000)."""
+    obj_names = [
+        "mustard_bottle_flipped",
+        "cracker_box_flipped",
+    ]
+    # models = ["residual_bait", "mlp_random"]
+    # n_datas = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+    models = ["residual_bait"]
+    n_datas = [100]
+
+    m_id = 0
+    sigma = 5e-3
+    for obj_name in obj_names:
+        model_name, data_name = get_names(obj_name)
+        if "real" in obj_name:
+            continue  # Skip real objects for sim model loading
+        data_loader = DataLoader(data_name)
+        datasets = data_loader.load_data()
+        x_pool = datasets["x_pool"].astype(np.float32)
+        # Sample n_pool controls
+        if len(x_pool) >= n_pool:
+            idx = np.random.RandomState(42).choice(
+                len(x_pool), n_pool, replace=False
+            )
+        else:
+            idx = np.random.RandomState(42).choice(
+                len(x_pool), n_pool, replace=True
+            )
+        controls = x_pool[idx]
+
+        obj_shape = get_obj_shape(f"assets/{model_name}/textured.obj")
+        for model in models:
+            model_type, learning_type = model.split("_")
+            used_indices = pickle.load(
+                open(
+                    f"results/learning/idx_used_{obj_name}_{model_type}.pkl",
+                    "rb",
+                )
+            )
+            equation = get_push_physics(model_type, obj_shape[:2])
+            model_wrapper = load_model(model_type, equation, 0)
+
+            for n_data in n_datas:
+                used = used_indices[learning_type][m_id][: int(n_data)]
+                x_train = datasets["x_pool"][used].astype(np.float32)
+
+                name = (
+                    f"{obj_name}_{model_type}_{learning_type}_{m_id}_{n_data}"
+                )
+                model_path = f"results/models/{name}.pth"
+                if not os.path.exists(model_path):
+                    print(f"  {name}: (model not found)")
+                    continue
+                model_wrapper.load(model_path)
+
+                n_runs = 11
+                times_ms = []
+                for _ in range(n_runs):
+                    t0 = time.perf_counter()
+                    _ = get_posteriors(
+                        model_wrapper.model,
+                        x_train,
+                        controls,
+                        sigma=sigma,
+                    )
+                    times_ms.append((time.perf_counter() - t0) * 1000)
+                # Discard first (warmup), average the rest in ms
+                avg_ms = np.mean(times_ms[1:])
+                print(
+                    f"{name}: get_posteriors({n_pool} data, "
+                    f"x_train={n_data}) = {avg_ms:.2f} ms (avg of {n_runs - 1} runs)"
+                )
+
+
 if __name__ == "__main__":
-    main()
+    plot_planning()
+    compute_avg_length()
+    eval_estimation_speed()

@@ -5,6 +5,7 @@ import pickle
 import numpy as np
 import seaborn as sns
 import pandas as pd
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.ticker import ScalarFormatter
 import torch
@@ -13,6 +14,10 @@ from models.physics import push_physics
 from geometry.object_model import get_obj_shape
 from models.torch_loss_se2 import se2_split_loss
 from utils import DataLoader, get_names
+
+mpl.rcParams["pdf.fonttype"] = 42
+mpl.rcParams["ps.fonttype"] = 42
+mpl.rcParams["svg.fonttype"] = "none"
 
 
 def evaluate_physics(object_name, plot=False):
@@ -69,8 +74,8 @@ def create_plot_data(object_name):
         "Pure Physics",
         "MLP Random",
         "Residual Random",
-        "MLP Bait",
-        "Residual Bait",
+        "MLP BAIT",
+        "Residual BAIT",
     ]
 
     # Convert to a format suitable for seaborn
@@ -127,8 +132,8 @@ def main():
         "Pure Physics": "#707b7c",  # Grey
         "MLP Random": "#229954",  # Green
         "Residual Random": "#2471a3",  # Blue
-        "MLP Bait": "#d68910",  # Yellow
-        "Residual Bait": "#a93226",  # Red
+        "MLP BAIT": "#d68910",  # Yellow
+        "Residual BAIT": "#a93226",  # Red
     }
 
     # Create a 3x2 grid of subplots with square aspect ratio
@@ -267,8 +272,8 @@ def main():
             "Pure Physics",
             "Residual Random",
             "MLP Random",
-            "Residual Bait (Ours)",
-            "MLP Bait",
+            "Residual BAIT (Ours)",
+            "MLP BAIT",
         ]  # Reordered
         colors = [
             "#707b7c",
